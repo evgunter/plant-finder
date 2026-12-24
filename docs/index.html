@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="same-origin">
+<title>Private map</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16111a);--ink:light-dark(#1d1420,#f2ecf3);--mute:light-dark(#5d5263,#b9aebd);--line:light-dark(#cfc5d3,#4a3d52);--soft:light-dark(#f7f3f8,#211a26);--plum:#4b1239;--focus:light-dark(#7d1d5f,#e79ad0);--bad:light-dark(#a3221b,#ff9f94)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+form{width:100%;max-width:340px;display:grid;gap:14px}
+h1{font:600 28px/1.1 Georgia,serif;margin:0}
+label{font-weight:600}
+.pw{display:flex;gap:8px;margin-top:4px}
+#pw{flex:1;min-width:0;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink)}
+button{font:inherit;font-weight:600;border-radius:8px;min-height:46px;padding:0 14px;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#go{background:var(--plum);border-color:var(--plum);color:#fff}
+#go:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.rem{font-weight:400;display:flex;gap:8px;align-items:center;color:var(--mute)}
+.rem input{width:18px;height:18px;margin:0;accent-color:var(--plum)}
+#msg{margin:0;min-height:1.5em;color:var(--mute)}
+#msg.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Private map</h1>
+  <div>
+    <label for="pw">Password</label>
+    <div class="pw">
+      <input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus aria-describedby="msg">
+      <button type="button" id="eye" aria-pressed="false">Show</button>
+    </div>
+  </div>
+  <label class="rem"><input type="checkbox" id="rem"> Remember on this device</label>
+  <button id="go">Open the map</button>
+  <p id="msg" role="status"></p>
+</form>
+<noscript>This page needs JavaScript.</noscript>
+<script>
+(() => {
+  const CFG = {"salt": "XOki4f7O3rlsGdQo5EYF0g==", "iter": 600000, "app": "065bcbbbca8fa3b25b2de0ed.bin"};            // {salt, iter, app}: written by scripts/16_lock_map.py
+  const STORE = 'rpf-unlock-v1';
+  const $ = id => document.getElementById(id);
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
+  const netFetch = window.fetch.bind(window);
+  const aes = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+
+  async function derive(pw) {
+    const text = new TextEncoder().encode(pw.normalize('NFKC').trim());
+    const base = await crypto.subtle.importKey('raw', text, 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: b64(CFG.salt), iterations: CFG.iter}, base, 256));
+  }
+  async function sealed(file) {
+    const r = await netFetch('d/' + file);
+    if (!r.ok) throw new Error('download failed (' + r.status + ')');
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  // file layout: 12-byte nonce, then AES-256-GCM of the gzipped content; the file's name is authenticated too
+  async function unseal(key, file, buf) {
+    const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: buf.subarray(0, 12), additionalData: new TextEncoder().encode(file)}, key, buf.subarray(12));
+    return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip')));
+  }
+
+  let app = null;
+  async function openWith(raw) {
+    const key = await aes(raw);
+    app = app || sealed(CFG.app);
+    let buf;
+    try { buf = await app; } catch (e) { app = null; throw e; }
+    let pack;
+    try { pack = await (await unseal(key, CFG.app, buf)).json(); }
+    catch (e) { if (e.name === 'OperationError') return false; throw e; }
+    // the map asks for its data by the usual names; hand it the decrypted files
+    const base = new URL('.', location.href).href;
+    window.fetch = async (url, opt) => {
+      const full = new URL(url instanceof Request ? url.url : url, location.href).href;
+      const name = full.startsWith(base) ? full.slice(base.length) : null;
+      if (name === null || name.startsWith('base/')) return netFetch(url, opt);
+      if (!Object.hasOwn(pack.files, name)) return new Response('', {status: 404});
+      const f = pack.files[name];
+      return unseal(key, f, await sealed(f));
+    };
+    document.open(); document.write(pack.html); document.close();
+    window.fetch('photos.jpg').then(r => r.blob()).then(b =>
+      document.documentElement.style.setProperty('--photos', `url(${URL.createObjectURL(b)})`)).catch(() => {});
+    return true;
+  }
+
+  const saved = { get() { try { const v = JSON.parse(localStorage.getItem(STORE)); return v && v.salt === CFG.salt ? b64(v.key) : null; } catch (e) { return null; } },
+                  set(raw) { try { localStorage.setItem(STORE, JSON.stringify({salt: CFG.salt, key: btoa(String.fromCharCode(...raw))})); } catch (e) {} } };
+  const fail = e => say('Could not open the map: ' + e.message + '. Try again.', true);
+
+  $('eye').addEventListener('click', () => {
+    const show = $('pw').type === 'password';
+    $('pw').type = show ? 'text' : 'password'; $('eye').textContent = show ? 'Hide' : 'Show'; $('eye').setAttribute('aria-pressed', show);
+  });
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('go').disabled = true; say('Opening…');
+    try {
+      const raw = await derive($('pw').value), keep = $('rem').checked;
+      if (await openWith(raw)) { if (keep) saved.set(raw); return; }
+      say('That password didn’t work.', true); $('pw').select();
+    } catch (err) { fail(err); }
+    $('go').disabled = false;
+  });
+  if (!window.isSecureContext || !window.DecompressionStream) {
+    $('go').disabled = true;
+    say(window.isSecureContext ? 'This browser is too old to open the map.' : 'Open this page over https.', true);
+  } else {
+    const raw = saved.get();
+    if (raw) { say('Opening…'); openWith(raw).then(ok => { if (!ok) say(''); }).catch(fail); }
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rare Plant Finder</title>
+<meta name="claude:search" content="An interactive field map of places to search for rare, showy native wildflowers such as mariposa lilies, fritillaries, fawn lilies, tiger lilies and orchids, ranked by a habitat model, how unexplored each spot is, and how easy it is to reach. Filter by plant group, drive time, hike length, land access and flowering month, focus on one plant to see all its past records shaded by age, then open a site for directions, terrain, distance to the nearest records, land manager and bloom timing. Looks like a botanist's survey map with a ranked site list beside it.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,500;1,9..144,600&family=Public+Sans:wght@400;600;700&display=swap">
+<style>
+/* VOICE everyday hobby tool: a field botanist's planning map, calm and exact
+   IDEA a survey map with a ranked collecting list in its margin, like a herbarium field book
+   PICTURE the map itself, full height, sites as coloured dots over relief, public land and roads
+   COLOUR white paper, deep plum ink and header field (fritillary), magenta new sites, amber rediscoveries, leaf-green known, gold for favourites
+   TYPE Fraunces for the title and italic plant names, Public Sans for everything working
+   LAYOUT laptop: map left, 420px margin panel right; phone: map top 46%, panel below scrolling */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16111a);--ink:light-dark(#1d1420,#f2ecf3);--mute:light-dark(#5d5263,#b9aebd);--line:light-dark(#e7e1e9,#33293a);--soft:light-dark(#f7f3f8,#211a26);--plum:#4b1239;--plumi:light-dark(#7d1d5f,#e79ad0);--pred:#b5177a;--redi:#d9730d;--known:#2e7d4f;--gold:#f2b705;--water:#b2cee2}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Public Sans",system-ui,sans-serif;overflow:hidden}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:100%}
+#map{position:relative;height:100%;background:var(--water)}
+#panel{overflow-y:auto;border-left:1px solid var(--line);background:var(--bg);overscroll-behavior:contain}
+header{background:var(--plum);color:#fff;padding:20px 20px 16px}
+h1{font:600 32px/1.05 Fraunces,Georgia,serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.lede{margin:0;font-size:14px;color:#efdbe9;max-width:60ch}
+.lede b{color:#fff;font-weight:600}
+#filters{padding:14px 20px 4px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.q{width:100%;font:16px "Public Sans",sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink)}
+.q:focus,select:focus,button:focus-visible,input[type=range]:focus-visible{outline:2px solid var(--plumi);outline-offset:1px}
+.kinds{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 13px "Public Sans",sans-serif;cursor:pointer}
+.chip[aria-pressed=false]{opacity:.5;background:var(--soft)}
+.chip[aria-pressed=false] .dot{background:transparent!important;box-shadow:inset 0 0 0 2px var(--mute)}
+.dot{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none;box-shadow:0 0 0 1.5px #fff}
+.dot.p{background:var(--pred)}.dot.r{background:var(--redi)}.dot.k{background:var(--known)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label.f{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+label.f b{color:var(--ink);font-weight:600}
+select{font:15px "Public Sans",sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);min-height:40px;width:100%}
+input[type=range]{width:100%;accent-color:var(--pred);height:28px;margin:0}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 20px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+.lnk{background:none;border:0;color:var(--plumi);font:600 13px "Public Sans",sans-serif;cursor:pointer;padding:8px 4px;min-height:36px}
+ol{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 20px;color:var(--ink);font:inherit;cursor:pointer}
+.row:hover{background:var(--soft)}
+.th{width:48px;height:48px;border-radius:6px;background-color:var(--soft);background-repeat:no-repeat;background-image:url(photos.jpg)}
+.nm{font:italic 500 16px/1.2 Fraunces,Georgia,serif;display:block}
+.cm{font-size:13px;color:var(--mute)}
+.meta{display:flex;align-items:baseline;gap:6px;font-size:12.5px;color:var(--mute);margin-top:2px}
+.meta .dot{width:9px;height:9px;transform:translateY(1px)}
+.rk{font:600 13px "Public Sans",sans-serif;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fav{color:var(--gold);font-size:14px}
+.more{display:block;margin:14px auto 20px;padding:10px 18px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:600 14px "Public Sans",sans-serif;cursor:pointer;min-height:44px}
+.empty{padding:28px 20px;color:var(--mute)}
+#detail{padding:0 0 24px}
+#detail .top{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+.hero{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;padding:16px 20px 6px;align-items:start}
+.hero .ph{width:112px;height:112px;border-radius:8px;background-image:url(photos.jpg);background-color:var(--soft)}
+.hero h2{font:italic 600 24px/1.1 Fraunces,Georgia,serif;margin:0 0 4px;text-wrap:balance}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.badge{font:600 12px "Public Sans",sans-serif;padding:3px 8px;border-radius:5px;background:var(--soft);border:1px solid var(--line);white-space:nowrap}
+.badge.kind{color:#fff;border:0}
+.credit{font-size:11.5px;color:var(--mute);padding:0 20px;margin:4px 0 0}
+dl{margin:10px 20px 0;display:grid;grid-template-columns:86px minmax(0,1fr);gap:9px 12px;font-size:14px}
+dt{color:var(--mute);font-weight:600}
+dd{margin:0}
+.links{display:flex;flex-wrap:wrap;gap:8px;padding:16px 20px 0}
+.links a,.links button{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);text-decoration:none;font:600 13px "Public Sans",sans-serif;cursor:pointer}
+.links a.go{background:var(--plum);color:#fff;border-color:var(--plum)}
+.note{margin:14px 20px 0;padding:10px 12px;border-radius:8px;background:var(--soft);font-size:13px;color:var(--mute)}
+#about{padding:4px 20px 28px;font-size:14px}
+#about summary{cursor:pointer;font-weight:700;padding:12px 0;min-height:44px}
+#about p,#about li{color:var(--mute);max-width:65ch}
+#about ul{padding-left:18px}
+#load{position:absolute;inset:auto 12px 12px auto;z-index:800;background:var(--bg);color:var(--ink);padding:8px 12px;border-radius:8px;font-size:13px;box-shadow:0 1px 4px #0003}
+.key{position:absolute;right:10px;top:10px;z-index:700;background:var(--bg);color:var(--ink);border-radius:8px;box-shadow:0 1px 4px #0003;font-size:12px;max-width:230px}
+.key summary{padding:8px 12px;cursor:pointer;font-weight:700;min-height:36px}
+.key div{padding:0 12px 10px;display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 6px;align-items:center}
+.sw{width:18px;height:12px;border-radius:2px;display:inline-block;border:1px solid #0002}
+.ln{width:18px;height:0;border-top:2px solid;display:inline-block}
+.leaflet-container{font:12px "Public Sans",sans-serif;background:var(--water)}
+.leaflet-tooltip{font:12px "Public Sans",sans-serif}
+.leaflet-tooltip.dist{padding:1px 6px;font-weight:700;font-size:11.5px;box-shadow:none;border:1px solid #111}
+.leaflet-popup-content{font:13px/1.45 "Public Sans",sans-serif;margin:10px 14px}
+#rlg{position:absolute;left:10px;bottom:24px;z-index:700;background:var(--bg);color:var(--ink);border-radius:8px;box-shadow:0 1px 4px #0003;font-size:12px;padding:6px 10px 8px;max-width:270px}
+#rlg .h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:700}
+#rlg .h i{font:italic 500 13px Fraunces,Georgia,serif}
+#rlg .lnk{min-height:30px;padding:4px 0}
+.ages{display:flex;flex-wrap:wrap;gap:3px 10px;margin:2px 0 4px}
+.ages span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.rd{width:10px;height:10px;border-radius:50%;border:1.5px solid #111;display:inline-block;flex:none}
+.hsq{width:14px;height:10px;border:1.5px dashed #2b2b2b;background:#2b2b2b14;display:inline-block;flex:none}
+.focus{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 20px;background:var(--soft);border-bottom:1px solid var(--line);font-size:14px}
+.focus i{font:italic 500 16px Fraunces,Georgia,serif}
+.near{display:grid;gap:4px}
+.near .lnk{padding:4px 0;min-height:32px;text-align:left}
+.near .acts{display:flex;flex-wrap:wrap;gap:0 16px}
+@media(max-width:760px){
+#app{grid-template-columns:minmax(0,1fr);grid-template-rows:46% 54%}
+#panel{border-left:0;border-top:1px solid var(--line)}
+header{padding:14px 16px 12px}
+h1{font-size:26px}
+#filters,.bar,.row,#about,.focus{padding-left:16px;padding-right:16px}
+#rlg{bottom:20px;max-width:210px;font-size:11.5px}
+#rlg .cm{display:none}
+.lede{display:none}
+#panel.det header{display:none}
+.key{max-width:190px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map">
+    <div id="load">Loading sites…</div>
+    <div id="rlg" hidden></div>
+    <details class="key"><summary>Map key</summary><div>
+      <span class="dot p"></span><span>New habitat (predicted)</span>
+      <span class="dot r"></span><span>Rediscovery (old record)</span>
+      <span class="dot k"></span><span>Known population</span>
+      <span class="dot p" style="opacity:.4"></span><span>Faded: under 5% chance it's there</span>
+      <span class="sw" style="background:#f5e4a0"></span><span>BLM land</span>
+      <span class="sw" style="background:#cee4bc"></span><span>National Forest</span>
+      <span class="sw" style="background:#d9cce8"></span><span>National Park</span>
+      <span class="sw" style="background:#c4e2d0"></span><span>State / local public land</span>
+      <span class="sw" style="background:#f3efe6"></span><span>Private or unknown</span>
+      <span class="ln" style="border-color:#c44e28"></span><span>Freeway / highway</span>
+      <span class="ln" style="border-color:#808080;border-top-width:1px"></span><span>Paved road</span>
+      <span class="ln" style="border-color:#8c5824;border-top-style:dashed"></span><span>Dirt road (car)</span>
+      <span class="ln" style="border-color:#b03434;border-top-style:dotted"></span><span>Trail or 4WD track</span>
+    </div></details>
+  </div>
+  <aside id="panel">
+    <header>
+      <h1>Rare plant finder</h1>
+      <p class="lede">Where to look for showy rare natives within <b>8 hours of Oakland</b>: modelled habitat away from known records, old records to rediscover, and known populations, ranked by how much you'd like the plant and how easy the spot is to reach.</p>
+    </header>
+    <div id="list-view">
+      <section id="filters" aria-label="Filters">
+        <input id="q" class="q" type="search" placeholder="Search plant, common name or park" autocomplete="off">
+        <label class="f">One plant, with all its records on the map<select id="plant"><option value="">All plants</option></select></label>
+        <div class="kinds" role="group" aria-label="Site types">
+          <button class="chip" id="k-p" aria-pressed="true"><span class="dot p"></span>New habitat</button>
+          <button class="chip" id="k-r" aria-pressed="true"><span class="dot r"></span>Rediscovery</button>
+          <button class="chip" id="k-k" aria-pressed="false"><span class="dot k"></span>Known</button>
+        </div>
+        <div class="grid2">
+          <label class="f">Plant group<select id="grp"><option value="">All groups</option></select></label>
+          <label class="f">Flowering in<select id="mon"><option value="">Any month</option></select></label>
+        </div>
+        <div class="grid2">
+          <label class="f"><span>Drive ≤ <b id="drv-v">8 h</b></span><input id="drv" type="range" min="1" max="8" step="0.5" value="8"></label>
+          <label class="f"><span>Walk ≤ <b id="hk-v">6 mi</b> one way</span><input id="hk" type="range" min="0.5" max="6" step="0.5" value="6"></label>
+        </div>
+        <div class="grid2">
+          <label class="f"><span>Chance it's there ≥ <b id="pmin-v">any</b></span><input id="pmin" type="range" min="0" max="8" step="1" value="0" aria-label="Minimum chance the plant is there"></label>
+          <label class="f"><span>From known ≥ <b id="dmin-v">any</b></span><input id="dmin" type="range" min="0" max="6" step="1" value="0" aria-label="Minimum distance from known records"></label>
+        </div>
+        <div class="grid2">
+          <label class="f">Land<select id="land">
+            <option value="">Any land</option>
+            <option value="open">BLM &amp; National Forest</option>
+            <option value="public">Any public land</option>
+            <option value="perm">Needs permission</option>
+          </select></label>
+          <label class="f">Rarity<select id="cnps">
+            <option value="">Any</option>
+            <option value="12">CNPS rank 1–2</option>
+            <option value="1234">Any CNPS rank</option>
+          </select></label>
+        </div>
+        <div>
+          <label class="f">Sort by<select id="sort">
+            <option value="s">Best overall</option>
+            <option value="p">Best chance</option>
+            <option value="d">Shortest drive</option>
+            <option value="h">Least walking</option>
+          </select></label>
+        </div>
+      </section>
+      <div id="focus" class="focus" hidden></div>
+      <div class="bar"><span id="count">…</span><span><button class="lnk" id="gpx">Copy GPX</button><button class="lnk" id="reset">Reset</button></span></div>
+      <ol id="list"></ol>
+    </div>
+    <div id="detail" hidden></div>
+    <details id="about">
+      <summary>How this works, and caveats</summary>
+      <p>For 226 showy rare or uncommon native plants (mariposa lilies, fritillaries, fawn lilies, lilies, orchids, <i>Dicentra</i>, <i>Lewisia</i>, odd things like <i>Diplacus pictus</i> and <i>Triantha</i>, and the San Gabriel Mountains dudleya), a MaxEnt habitat model (204 plants had enough data) was trained on precise iNaturalist, GBIF (which includes the California herbaria) and Calflora records using 40 predictors on a 250 m grid: climate (PRISM 1991–2020 normals and summer water deficit), terrain (USGS 3DEP), soils (UC Davis ISSR-800), geology including serpentine (USGS state geologic maps) and vegetation (LANDFIRE 2025).</p>
+      <ul>
+        <li><b>New habitat</b>: cells above the model's 10th-percentile presence threshold, at least 1.5 km from any precise record of that plant. Spots are picked by their chance of having the plant (below) times ease of access, at least 3 km apart, separately at 1.5–3, 3–6, 6–12 and over 12 km from the nearest record so that there are far-out spots too; up to 6, 4, 4 and 4 per plant are kept once the search effort around each is known. Places where many plants have been photographed in its flowering season, none of them this one, count against a site, using the same spotting rates as for old records at half strength (a new population is likely small). The shaded outline is the suitable ground within about 2 km. Each also gets a chance that the plant grows within 1.5 km, from a model of how often Calflora's records (which the habitat models had not seen) turned up new populations near spots like it, given the habitat score, the distance to the nearest known record and how much people botanize there, with Calflora's patchy coverage allowed for. On the 1,445 California spots an earlier version of this map suggested, that model was too hopeful by about half (the winner's curse: the best-looking spots are partly flukes of the model), so it is scaled down to match, and lowered further where people have looked in flowering season without posting the plant. Distance to known records matters far more than the habitat score, so the spots closest to known populations have the best chance; the “From known” slider trades that against novelty.</li>
+        <li><b>Rediscovery</b>: records from before 1990 with nothing recorded within 1.5 km since 2000 (up to 30 per plant), each with a rough chance that the plant is still there. That comes from how many plant observations people have posted within 1.5 km during its flowering season since 2008, and how much of the land around it is now farmland or city, calibrated on about 2,900 old records of all these plants by how often they were in fact found again. Below 10% counts as a long shot. Garden-grown specimens and records pinned to a town or county centre are left out.</li>
+        <li><b>Chance it's there</b> slider: hides old records and new-habitat sites less likely than that to have the plant. Known sites always show. Sites under 5% are drawn faded. These are model figures, good to perhaps a factor of two, and outside California (where there are no Calflora records to check against) they are extrapolated.</li>
+        <li><b>From known</b> slider: hides new-habitat sites closer than that to any precise record of the plant, and old records closer than that to any record of it since 2000. Known sites always show.</li>
+        <li><b>Known</b>: recent precise records, one dot per ~3 km, the 40 easiest to reach per plant.</li>
+        <li><b>One plant</b>: picking a plant (or opening a site) shows all its public records, shaded from black (2015 or later) to white (before 1950). Dashed squares are where iNaturalist hides exact locations: the plant is somewhere inside. Each site lists the nearest record since 2000 and before 2000.</li>
+        <li>A record with nothing else of its plant within 50 km is labelled as possibly misidentified, and new habitat is only suggested near records that have company.</li>
+        <li><b>Score</b> = how much you'd like the plant (looks × rarity; <i>C. raichei</i>, <i>F. pluriflora</i> and <i>F. falcata</i> boosted) × chance it's there (new habitat: that it grows within 1.5 km; old records: that it's still there) × access. A new population counts as the biggest find: old records count 0.8 of that and known sites a flat half score. Drives over 4 h, long walks and land needing permission count against a site.</li>
+        <li><b>Walk</b> is in trail-equivalent miles from the nearest drivable road: off-trail ground costs more (grass ×1.4, woodland ×1.6, chaparral ×8) and steep slopes more again. Drive time follows roads at typical speeds, dirt roads at 30 km/h.</li>
+      </ul>
+      <p>Caveats: Calflora records of CNPS-listed plants are included (December 2026 download), but CNDDB is not, so some “new” sites may already be known; check Calflora from the site page. iNaturalist hides exact locations of many rare plants; sites near such hidden records are marked. Land status comes from the BLM surface-management map and misses many private inholdings and park rules. Roads come from OpenStreetMap via Overture: some dirt roads are gated or need high clearance. Please don't collect, and don't post exact locations publicly.</p>
+      <p>Records: iNaturalist, GBIF, Calflora. Map data: USGS 3DEP, BLM, LANDFIRE, Overture Maps / OpenStreetMap contributors. Photos: iNaturalist users, credited on each plant.</p>
+    </details>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KIND = {p:'New habitat', r:'Rediscovery', k:'Known population'};
+const KCOL = {p:'#b5177a', r:'#d9730d', k:'#2e7d4f'};
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct'];
+const MID = [15,46,74,105,135,166,196,227,258,288];
+const OPEN = new Set(['BLM','National Forest']);
+const PUBLIC = new Set(['BLM','National Forest','National Park Service','State land','Local government','Bureau of Reclamation']);
+const PRED = {ppt_log:'rainfall',ppt_summer_frac:'summer rain share',tmean:'mean temperature',tmin_jan:'winter cold',tmax_jul:'summer heat',vpdmax_jul:'summer dryness of air',cwd:'summer drought',elev:'elevation',slope:'slope',slope_p90:'steep ground nearby',steep_frac:'cliffs and steep ground',rough:'ruggedness',northness:'north-facing',eastness:'east-facing',swness:'south-west facing',tpi_750:'ridge or hollow (local)',tpi_3k:'ridge or valley (broad)',soil_clay:'clay soil',soil_sand:'sandy soil',soil_ph:'soil pH',soil_ec:'salty soil',soil_caco3:'lime in soil',soil_depth:'soil depth',soil_soil_depth:'soil depth',veg_ag:'farmland',veg_dev:'developed land',soil_rock_frag:'rocky soil',soil_awc:'soil water holding',soil_vertisol:'shrink-swell clay (adobe)',soil_poorly_drained:'wet soil',geo_ultramafic:'serpentine',geo_volcanic:'volcanic rock',geo_intrusive:'granite',geo_sed_clastic:'sedimentary rock',geo_carbonate:'limestone',geo_alluvium:'alluvium',geo_metamorphic:'metamorphic rock',geo_melange:'Franciscan melange',dist_ultramafic_km:'distance to serpentine',veg_forest:'forest',veg_woodland:'woodland',veg_dense_shrub:'chaparral',veg_open_shrub:'open scrub',veg_herb:'grassland',veg_sparse:'bare rock',veg_riparian:'riparian',veg_serpentine:'serpentine vegetation',effort:'survey effort'};
+let TAXA = [], SITES = [], AREAS = {}, PH = {size:112};
+let shown = 150, cur = null, filtered = [];
+const st = {q:'', plant:'', kinds:{p:true, r:true, k:false}, grp:'', mon:'', drv:8, hk:6, land:'', cnps:'', sort:'s', pmin:0, dmin:0};
+try { const sv = JSON.parse(localStorage.getItem('rpf-filters-v1') || '{}'); delete sv.odds; Object.assign(st, sv); } catch (e) {}
+if (!(st.pmin >= 0 && st.pmin <= 8)) st.pmin = 0;   // index into PSTEPS
+if (!(st.dmin >= 0 && st.dmin <= 6)) st.dmin = 0;   // index into DSTEPS
+const save = () => { try { localStorage.setItem('rpf-filters-v1', JSON.stringify(st)); } catch (e) {} };
+
+// ---------------- map
+const map = L.map('map', {preferCanvas: true, minZoom: 5, maxZoom: 13, zoomSnap: 0.5}).setView([38.1, -121.4], 7);
+map.createPane('base').style.zIndex = 250;
+map.attributionControl.setPrefix(false).addAttribution('USGS 3DEP · BLM · LANDFIRE · Overture Maps / OpenStreetMap');
+L.control.scale({maxWidth: 120, position: 'topleft'}).addTo(map);
+const canvas = L.canvas({padding: 0.3});
+const dots = L.layerGroup().addTo(map);
+const sel = L.layerGroup().addTo(map);
+const chunks = new Map();
+let BASE = null;
+function syncBase() {
+  if (!BASE) return;
+  const z = map.getZoom(), b = map.getBounds().pad(0.25);
+  for (const c of BASE.chunks) {
+    const want = z >= 8 && b.intersects([[c.s, c.w], [c.n, c.e]]);
+    const have = chunks.get(c.file);
+    if (want && !have) chunks.set(c.file, L.imageOverlay('base/' + c.file, [[c.s, c.w], [c.n, c.e]], {pane: 'base'}).addTo(map));
+    if (!want && have) { map.removeLayer(have); chunks.delete(c.file); }
+  }
+}
+map.on('moveend zoomend', syncBase);
+
+// ---------------- helpers
+const rad = k => { const z = map.getZoom(); const r = z < 7 ? 3.5 : z < 9 ? 4.5 : 6; return k === 'k' ? r - 1 : r; };
+map.on('zoomend', () => dots.eachLayer(m => m.setRadius(rad(m.options.kind))));
+const tx = s => TAXA[s.t];
+const hrs = h => h == null ? '–' : h < 1 ? Math.round(h * 60) + ' min' : h.toFixed(1) + ' h';
+const mi = m => m == null ? '–' : (m < 0.1 ? '<0.1' : m.toFixed(1)) + ' mi';
+const bloom = s => s.b0 ? s.b0.replace(/^(early|mid|late) /, '') + (s.b1 && s.b1.slice(-3) !== s.b0.slice(-3) ? '–' + s.b1.slice(-3) : '') : '';
+const LONGSHOT = 0.1;   // less chance than this of the plant being there: a "long shot"
+const PSTEPS = [0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5];   // minimum-chance slider positions
+// chance the plant is there: old records = still there; new habitat = grows within 1.5 km; known sites: recently seen
+const chance = s => s.k === 'r' ? s.ps : s.k === 'p' ? s.pp : null;
+const pminTxt = i => i ? Math.round(PSTEPS[i] * 100) + '%' : 'any';
+const DSTEPS = [0, 2, 3, 5, 10, 20, 50];   // minimum distance from known records (km)
+const dminTxt = i => i ? DSTEPS[i] + ' km' : 'any';
+// how far from where the plant is known: new habitat = nearest precise record; old records = nearest record since 2000
+const away = s => s.k === 'p' ? s.dk : s.k === 'r' ? (s.dr == null ? 1e9 : s.dr) : null;
+const faint = s => { const p = chance(s); return p != null && p < 0.05; };
+const pct = p => p < 0.01 ? 'under 1%' : p < 0.095 ? Math.round(p * 100) + '%' : Math.round(p * 20) * 5 + '%';
+const oddsWord = p => p >= 0.4 ? 'good' : p >= 0.2 ? 'fair' : p >= LONGSHOT ? 'poor' : 'long shot';
+function thumb(t, px) {
+  if (!t.ph || !PH.w) return '';
+  const k = px / PH.size;
+  return `background-size:${PH.w * k}px ${PH.h * k}px;background-position:-${t.ph[0] * k}px -${t.ph[1] * k}px`;
+}
+function landOk(s) {
+  if (!st.land) return true;
+  if (st.land === 'open') return OPEN.has(s.ld);
+  if (st.land === 'public') return PUBLIC.has(s.ld);
+  return !PUBLIC.has(s.ld);
+}
+function cnpsOk(t) {
+  if (!st.cnps) return true;
+  const r = (t.r || '').charAt(0);
+  return r && st.cnps.includes(r);
+}
+function match(s) {
+  const t = tx(s);
+  if (!st.kinds[s.k]) return false;
+  if (st.pmin) { const p = chance(s); if (p != null && p < PSTEPS[st.pmin]) return false; }
+  if (st.dmin) { const d = away(s); if (d != null && d < DSTEPS[st.dmin]) return false; }
+  if (st.plant) { if (t.n !== st.plant) return false; }
+  else if (st.grp === '*fav') { if (!t.fav) return false; } else if (st.grp && t.g !== st.grp) return false;
+  if (s.d == null || s.d > st.drv) return false;
+  if (s.h == null || s.h > st.hk) return false;
+  if (!landOk(s) || !cnpsOk(t)) return false;
+  if (st.mon !== '') { const d = MID[+st.mon]; if (s.bd0 == null || d < s.bd0 - 7 || d > s.bd1 + 7) return false; }
+  if (st.q && !st.plant) {
+    const q = st.q.toLowerCase();
+    if (!(t.n.toLowerCase().includes(q) || t.c.toLowerCase().includes(q) || (s.pk || '').toLowerCase().includes(q) || t.g.toLowerCase().includes(q))) return false;
+  }
+  return true;
+}
+
+// ---------------- records of one plant
+const AGE = [[2015, '#111111', '2015 or later'], [2000, '#555555', '2000–14'], [1980, '#909090', '1980–99'], [1950, '#cbcbcb', '1950–79'], [1, '#ffffff', 'before 1950']];
+const SRCS = ['iNaturalist', 'herbarium specimen', 'other database', 'Calflora'];
+const recs = L.layerGroup().addTo(map);
+const RC = new Map();
+let recTaxon = null, recOn = true;
+try { recOn = localStorage.getItem('rpf-recs') !== '0'; } catch (e) {}
+const km = (a, b, c, e) => Math.hypot((e - b) * Math.cos((a + c) / 2 * Math.PI / 180) * 111.32, (c - a) * 110.57);
+const dist = k => k < 10 ? `${k.toFixed(1)} km (${(k / 1.609).toFixed(1)} mi)` : `${Math.round(k)} km (${Math.round(k / 1.609)} mi)`;
+const recRad = () => map.getZoom() < 9 ? 3.5 : 5;
+const focusTaxon = () => st.plant ? TAXA.find(t => t.n === st.plant) || null : null;
+function loadRecs(t) {
+  if (!t || (!t.nr && !t.nh)) return Promise.resolve(null);
+  if (!RC.has(t.id)) RC.set(t.id, getJSON('rec/' + t.id + '.json').catch(() => null));
+  return RC.get(t.id);
+}
+function recPopup(r, d) {
+  const url = r[3] === 0 ? 'https://www.inaturalist.org/observations/' + r[5]
+    : r[3] === 3 ? 'https://www.calflora.org/entry/occdetail.html?seq_num=' + encodeURIComponent(r[5])
+    : 'https://www.gbif.org/occurrence/' + r[5];
+  const inst = r[8] >= 0 ? d.ins[r[8]] : '';
+  return `<b>${r[2] || 'No date'}</b> · ${esc(SRCS[r[3]])}${inst ? ' (' + esc(inst) + ')' : ''}` +
+    (r[4] > 1 ? `<br>${r[4]} records at this spot` : '') + (r[6] ? `<br>Location stated to ±${r[6].toLocaleString()} m` : '') +
+    (r[7] ? '<br><i>Only record of this plant within 50 km: may be misidentified.</i>' : '') +
+    `<br><a href="${url}" target="_blank" rel="noopener">Open the record</a>`;
+}
+async function showRecords(t, force) {
+  if (t === recTaxon && !force) return;
+  recTaxon = t;
+  recs.clearLayers();
+  if (!t) { $('rlg').hidden = true; return; }
+  const d = await loadRecs(t);
+  if (recTaxon !== t) return;
+  const ages = d ? AGE.filter(a => d.r.some(r => r[2] >= a[0] && r[2] < (AGE[AGE.indexOf(a) - 1] || [9999])[0])) : [];
+  $('rlg').hidden = false;
+  $('rlg').innerHTML = `<div class="h"><span>Records of <i>${esc(t.n)}</i></span><button class="lnk" id="rtog">${recOn ? 'Hide' : 'Show'}</button></div>` + (!recOn ? '' : !d ? '<div class="cm">No public records with locations.</div>' :
+    `<div class="ages">${ages.map(a => `<span><b class="rd" style="background:${a[1]}"></b>${a[2]}</span>`).join('')}${d.r.some(r => !r[2]) ? '<span><b class="rd" style="border-style:dotted"></b>no date</span>' : ''}${d.h.length ? '<span><b class="hsq"></b>iNat hides exact spot</span>' : ''}</div>` +
+    `<div class="cm">${t.nr.toLocaleString()} mapped${t.nh ? `, ${t.nh.toLocaleString()} hidden` : ''}${d.v ? `, ${d.v} too vague to map` : ''}</div>`);
+  if (!recOn || !d) return;
+  for (const c of d.h) {
+    L.rectangle([[c[0], c[1]], [c[0] + 0.2, c[1] + 0.2]], {renderer: canvas, color: '#2b2b2b', weight: 1.5, dashArray: '6 4', fillColor: '#2b2b2b', fillOpacity: 0.08})
+      .bindTooltip(`${c[2]} iNaturalist record${c[2] > 1 ? 's' : ''}${c[3] ? ` (${c[3] === c[4] ? c[3] : c[3] + '–' + c[4]})` : ''} with hidden locations, somewhere in this square`, {sticky: true}).addTo(recs);
+  }
+  for (const r of d.r) {
+    const a = AGE.find(x => r[2] >= x[0]);
+    L.circleMarker([r[0], r[1]], {renderer: canvas, radius: recRad(), color: '#111', weight: 1.3, fillColor: a ? a[1] : '#fff', fillOpacity: 1, dashArray: a ? null : '1 2', rec: true})
+      .bindTooltip(`${r[2] || 'Undated'} · ${SRCS[r[3]]}${r[4] > 1 ? ' ×' + r[4] : ''}`, {direction: 'top', offset: [0, -4]})
+      .bindPopup(() => recPopup(r, d)).addTo(recs);
+  }
+  dots.eachLayer(l => l.bringToFront());
+  sel.eachLayer(l => l.bringToFront && l.bringToFront());
+}
+async function fitPlant(t, s) {
+  const d = await loadRecs(t);
+  const pts = SITES.filter(x => x.t === TAXA.indexOf(t) && st.kinds[x.k]).map(x => [x.la, x.lo]);
+  if (d) { d.r.forEach(r => pts.push([r[0], r[1]])); d.h.forEach(c => pts.push([c[0], c[1]], [c[0] + 0.2, c[1] + 0.2])); }
+  if (s) pts.push([s.la, s.lo]);
+  if (pts.length) map.fitBounds(L.latLngBounds(pts), {padding: [30, 30], maxZoom: 11});
+}
+$('rlg').addEventListener('click', e => {
+  if (e.target.id !== 'rtog') return;
+  recOn = !recOn;
+  try { localStorage.setItem('rpf-recs', recOn ? '1' : '0'); } catch (err) {}
+  showRecords(recTaxon, true);
+});
+map.on('zoomend', () => recs.eachLayer(m => m.options.rec && m.setRadius(recRad())));
+
+// ---------------- list
+function render() {
+  filtered = SITES.filter(match);
+  const ch = s => { const p = chance(s); return p == null ? (s.k === 'k' ? 1 : 0) : p; };
+  const key = st.sort === 'd' ? (a, b) => a.d - b.d || b.s - a.s : st.sort === 'h' ? (a, b) => a.h - b.h || b.s - a.s
+    : st.sort === 'p' ? (a, b) => ch(b) - ch(a) || b.s - a.s : (a, b) => b.s - a.s;
+  filtered.sort(key);
+  const n = filtered.length;
+  $('count').textContent = n.toLocaleString() + (n === 1 ? ' site' : ' sites') + ' match';
+  const rows = filtered.slice(0, shown).map(s => {
+    const t = tx(s);
+    const bits = [s.k === 'r' && s.ps != null ? pct(s.ps) + ' still there' : s.k === 'p' && s.pp != null ? pct(s.pp) + ' chance' : '', hrs(s.d) + ' drive', mi(s.h) + ' walk', s.pk || s.ld, bloom(s)].filter(Boolean).map(esc).join(' · ');
+    return `<li><button class="row" data-i="${s.i}"><span class="th" style="${thumb(t, 48)}"></span>
+      <span><span class="nm">${esc(t.n)}${t.fav ? ' <span class="fav" title="Favourite">★</span>' : ''}</span><span class="cm">${esc(t.c)}</span>
+      <span class="meta"><span class="dot ${s.k}"></span><span>${bits}</span></span></span><span class="rk">#${s.rk}</span></button></li>`;
+  }).join('');
+  $('list').innerHTML = rows + (n > shown ? `<li><button class="more" id="more">Show ${Math.min(150, n - shown)} more of ${(n - shown).toLocaleString()}</button></li>` : '') +
+    (n === 0 ? '<li class="empty">No sites match. Try a longer drive or walk, a lower chance or distance, another month, or more site types.</li>' : '');
+  dots.clearLayers();
+  const order = {k: 0, r: 1, p: 2};
+  [...filtered].sort((a, b) => order[a.k] - order[b.k] || a.s - b.s).forEach(s => {
+    const m = L.circleMarker([s.la, s.lo], {renderer: canvas, radius: rad(s.k), color: '#fff', weight: 1.2, fillColor: KCOL[s.k], fillOpacity: s.k === 'k' ? 0.8 : faint(s) ? 0.4 : 0.95, kind: s.k});
+    m.bindTooltip(tx(s).n + ' · ' + KIND[s.k], {direction: 'top', offset: [0, -4]});
+    m.on('click', () => open(s.i, false));
+    dots.addLayer(m);
+  });
+  const ft = focusTaxon();
+  $('focus').hidden = !ft;
+  if (ft) $('focus').innerHTML = `<span>Only <i>${esc(ft.n)}</i></span><button class="lnk" id="unfocus">All plants</button>`;
+  if (!cur) showRecords(ft);
+  save();
+}
+$('list').addEventListener('click', e => {
+  if (e.target.id === 'more') { shown += 150; render(); return; }
+  const b = e.target.closest('.row'); if (b) open(+b.dataset.i, true);
+});
+
+// ---------------- detail
+function predWords(top) {
+  return (top || '').split(/[;,|]/).map(x => x.trim().split(/[:=\s]/)[0]).filter(Boolean).slice(0, 5).map(k => PRED[k] || k.replace(/_/g, ' ')).join(', ');
+}
+function open(i, fly) {
+  const s = SITES.find(x => x.i === i); if (!s) return;
+  cur = s; const t = tx(s);
+  sel.clearLayers();
+  if (AREAS[i]) L.geoJSON(AREAS[i], {renderer: canvas, style: {color: KCOL.p, weight: 2, fillColor: KCOL.p, fillOpacity: 0.18}}).addTo(sel);
+  L.polyline([[s.tla, s.tlo], [s.la, s.lo]], {renderer: canvas, color: '#4b1239', weight: 2, dashArray: '4 5'}).addTo(sel);
+  L.circleMarker([s.tla, s.tlo], {renderer: canvas, radius: 6, color: '#4b1239', weight: 3, fillColor: '#fff', fillOpacity: 1}).bindTooltip('Park here (nearest drivable road)').addTo(sel);
+  L.circleMarker([s.la, s.lo], {renderer: canvas, radius: 10, color: '#f2b705', weight: 3, fill: false}).addTo(sel);
+  const kindLine = s.k === 'p' ? 'Modelled habitat, not a known population'
+    : s.k === 'r' ? `Recorded ${s.fs === s.ls ? s.fs : s.fs + '–' + s.ls}; nothing found within 1.5 km since 2000`
+    : `${s.n} record${s.n > 1 ? 's' : ''}, last ${s.ls}`;
+  const why = s.k === 'p' ? `<dt>Why here</dt><dd>Habitat score ${s.su.toFixed(2)} against a threshold of ${s.th.toFixed(2)}${t.auc ? ` (model cross-validated AUC ${t.auc.toFixed(2)})` : ''}; about ${s.hk} km² of suitable ground within 1 km.${predWords(t.top) ? ` The model leans most on ${esc(predWords(t.top))}.` : ''}${t.auc == null || t.auc < 0.7 ? ' <b>Rough guess:</b> few precise records of this plant are public, so the model is weak.' : ''}</dd>` : '';
+  const old = s.k === 'r' ? `<dt>Record</dt><dd>${esc(s.loc || 'No locality text')}${s.col ? `<br><span class="cm">Collected by ${esc(s.col)}</span>` : ''}${s.unc ? `<br><span class="cm">Stated precision ±${Math.round(s.unc)} m</span>` : '<br><span class="cm">No precision stated; the dot may be off by a km or more</span>'}</dd>` : '';
+  const effTxt = s => {
+    if (s.ef == null) return 'No data on how much people have looked here';
+    const n = Math.round(s.ef), obs = `${n.toLocaleString()} plant observation${n === 1 ? '' : 's'} posted within 1.5 km in its flowering season since 2008`;
+    if (s.ef < 0.5) return 'Nobody has posted any plant observations within 1.5 km in its flowering season since 2008, so it has barely been looked for';
+    if (s.hs >= 0.95) return `${obs}. iNaturalist hides this plant's locations and has hidden records of it in this area, so any of those observers may have found it; that is not counted against it`;
+    if (s.hs > 0) return `${obs}, none of them public records of this plant (iNaturalist hides ${Math.round(s.hs * 100)}% of its records, some in this area, so that counts only partly against it)`;
+    return `${obs}, none of this plant`;
+  };
+  const looked = s.k !== 'p' ? '' : `<dt>Looked for?</dt><dd>${s.ef == null ? 'No data on how much people have looked here' :
+    s.ef < 0.5 ? '<b>Barely.</b> Nobody has posted any plant observations within 1.5 km in its flowering season since 2008' :
+    s.hs >= 0.95 ? `${effTxt(s)}` :
+    `<b>${s.sf >= 0.8 ? 'Lightly' : s.sf >= 0.4 ? 'Somewhat' : s.sf >= 0.15 ? 'Quite well' : 'Thoroughly'}.</b> ${effTxt(s)}${s.sf < 0.4 ? '. If it grew here in any numbers, someone would probably have posted it' : ''}`}${s.sf != null && s.sf < 0.95 ? ` <span class="cm">(counted in its chance, below)</span>` : ''}.</dd>`;
+  const there = s.k === 'p' && s.pp != null ? `<dt>Chance it's there</dt><dd><b>${s.pp < 0.01 ? 'Under 1%' : 'About ' + pct(s.pp)}</b> <span class="cm">(${oddsWord(s.pp)})</span> that it grows within 1.5 km (a mile) of this spot. <span class="cm">A model estimate from the habitat score, the distance to the nearest known record and how much people have looked around here, checked against Calflora finds the habitat models never saw. It is scaled down for the winner's curse: the spots a map like this picks did about half as well as their scores suggested.</span></dd>` : '';
+  const fate = s.k === 'r' && s.ps != null ? `<dt>Still there?</dt><dd><b>${s.ps < 0.01 ? 'Under 1%' : 'About ' + pct(s.ps)}</b> <span class="cm">(${oddsWord(s.ps)})</span>. ${effTxt(s)}${s.lost >= 0.05 ? `; ${Math.round(s.lost * 100)}% of the land around it is now farmland or built up` : ''}. <span class="cm">Based on how often old records in similar circumstances were found again.</span></dd>` : '';
+  const ll = `${s.la.toFixed(5)},${s.lo.toFixed(5)}`;
+  const links = [
+    `<a class="go" href="https://www.google.com/maps/dir/?api=1&destination=${s.tla.toFixed(5)},${s.tlo.toFixed(5)}" target="_blank" rel="noopener">Directions to parking</a>`,
+    `<a href="https://www.google.com/maps/@?api=1&map_action=map&center=${ll}&zoom=17&basemap=satellite" target="_blank" rel="noopener">Satellite</a>`,
+    `<a href="https://caltopo.com/map.html#ll=${ll}&z=15&b=t" target="_blank" rel="noopener">CalTopo</a>`,
+    `<a href="https://www.inaturalist.org/observations?taxon_id=${t.id}&lat=${s.la.toFixed(4)}&lng=${s.lo.toFixed(4)}&radius=10&verifiable=any" target="_blank" rel="noopener">iNat nearby</a>`,
+    `<a href="https://www.calflora.org/entry/observ.html#srch=t&taxon=${encodeURIComponent(t.n).replace(/%20/g, '+')}" target="_blank" rel="noopener">Calflora records</a>`,
+    s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Original record</a>` : '',
+    `<button id="copy" data-ll="${ll}">Copy ${ll}</button>`
+  ].join('');
+  $('detail').innerHTML = `<div class="top"><button class="lnk" id="back">← All sites</button><span class="rk">#${s.rk} of ${SITES.length.toLocaleString()}</span></div>
+    <div class="hero"><div class="ph" style="${thumb(t, 112)}"></div><div><h2>${esc(t.n)}</h2><div class="cm">${esc(t.c)}</div>
+    <div class="badges"><span class="badge kind" style="background:${KCOL[s.k]}">${KIND[s.k]}</span>${t.r ? `<span class="badge">CNPS ${esc(t.r)}</span>` : ''}<span class="badge">${esc(t.g)}</span>${t.fav ? '<span class="badge">★ favourite</span>' : ''}</div></div></div>
+    ${t.pa ? `<p class="credit">Photo ${esc(t.pa)}, iNaturalist</p>` : ''}
+    <dl>
+      <dt>Site</dt><dd>${esc(kindLine)}${s.ob ? '. iNaturalist has hidden-location records of this plant somewhere in this area, so it may already be known.' : ''}${s.iso ? '. This is the only record of the plant within 50 km, so it may be misidentified or mislocated.' : ''}</dd>
+      <dt>Records</dt><dd id="near" class="near">Loading this plant's records…</dd>
+      ${why}${looked}${there}${old}${fate}
+      <dt>Drive</dt><dd>${hrs(s.d)} from Oakland to the parking spot${s.dm > 0.2 ? `, including ${mi(s.dm)} of dirt road` : ', all paved'}</dd>
+      <dt>Walk</dt><dd>${s.h < 0.1 ? 'Right by the road' : `About ${mi(s.h)} one way in trail-equivalent miles`}; ${s.o > 150 ? `${Math.round(s.o)} m from the nearest trail or road. Off-trail going: ${esc(s.e)}` : 'on or near a trail or road'}</dd>
+      <dt>Ground</dt><dd>${esc(s.ter)}; ${esc(s.geo)}; ${s.el != null ? Math.round(s.el).toLocaleString() + ' m (' + Math.round(s.el * 3.281).toLocaleString() + ' ft)' : ''}; ${esc(s.asp)}</dd>
+      <dt>Land</dt><dd>${esc(s.ld)}${s.pk ? ' · ' + esc(s.pk) : ''} <span class="cm">(${esc(s.an)})</span></dd>
+      <dt>Flowering</dt><dd>${s.b0 ? `${esc(s.b0)} to ${esc(s.b1)} <span class="cm">(estimated from records at similar spring temperatures)</span>` : 'Not enough dated records to estimate'}</dd>
+    </dl>
+    <div class="links">${links}</div>
+    ${s.ld === 'Private / unknown' ? '<p class="note">Probably private land. Look up the owner on the county parcel viewer, or check whether a land trust or park manages it, before asking for access.</p>' : s.an.includes('rules') ? '<p class="note">Public land with its own rules: many parks ban off-trail travel. The ranger office can tell you, and may allow a visit if you ask.</p>' : ''}`;
+  $('list-view').hidden = true; $('detail').hidden = false; $('panel').classList.add('det'); $('panel').scrollTop = 0;
+  showRecords(t);
+  loadRecs(t).then(d => { if (cur === s) nearInfo(s, t, d, fly); });
+}
+function frame(s, fly, extra) {
+  if (!fly) return;
+  const dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.8;
+  const pts = [[s.la, s.lo], [s.tla, s.tlo], ...(extra || [])];
+  const lg = $('rlg'), pb = lg.hidden ? 50 : lg.offsetHeight + 40;   // keep the records legend clear of the framed area
+  if (pts.length > 2) map.flyToBounds(L.latLngBounds(pts), {paddingTopLeft: [50, 50], paddingBottomRight: [50, pb], maxZoom: 12, duration: dur});
+  else map.flyTo([s.la, s.lo], Math.max(map.getZoom(), 12), {duration: dur});
+}
+function nearInfo(s, t, d, fly) {
+  const el = $('near'); if (!el) return;
+  if (!d || (!d.r.length && !d.h.length)) { el.textContent = 'No public records with locations.'; frame(s, fly); return; }
+  let nw = null, od = null;
+  for (const r of d.r) {
+    const k = km(s.la, s.lo, r[0], r[1]);
+    if (r[2] >= 2000) { if (!nw || k < nw.k) nw = {r, k}; }
+    else if (r[2] > 0 && (!od || k < od.k)) od = {r, k};
+  }
+  const desc = x => x ? (x.k < 0.1 ? `right here (${x.r[2]}, ${SRCS[x.r[3]]})` : `${dist(x.k)} away (${x.r[2]}, ${SRCS[x.r[3]]})`) : 'none with a public location';
+  const cell = d.h.find(c => s.la >= c[0] && s.la < c[0] + 0.2 && s.lo >= c[1] && s.lo < c[1] + 0.2);
+  el.innerHTML = `<span>Nearest since 2000: ${esc(desc(nw))}</span><span>Nearest before 2000: ${esc(desc(od))}</span>` +
+    (cell ? `<span>Inside a square where iNaturalist hides ${cell[2]} record${cell[2] > 1 ? 's' : ''}${cell[3] ? ` (${cell[3] === cell[4] ? cell[3] : cell[3] + '–' + cell[4]})` : ''}, so the plant may be close by.</span>` : '') +
+    `<span class="acts"><button class="lnk" id="range">Zoom out to all its records</button><button class="lnk" id="focusplant">List only this plant</button></span>`;
+  // one labelled line per nearest record; merged when the recent and old ones are at the same spot
+  const lines = [nw, od].filter(x => x && x.k >= 0.1);
+  if (lines.length === 2 && km(lines[0].r[0], lines[0].r[1], lines[1].r[0], lines[1].r[1]) < 0.5) lines.splice(0, 2, {r: nw.r, k: nw.k, yrs: `${nw.r[2]} & ${od.r[2]}`});
+  frame(s, fly, lines.filter(x => x.k < 60).map(x => [x.r[0], x.r[1]]));
+  for (const x of lines) {
+    L.polyline([[s.la, s.lo], [x.r[0], x.r[1]]], {renderer: canvas, color: '#111', weight: 1.5, dashArray: '2 5', interactive: false})
+      .bindTooltip(`${dist(x.k)} · ${x.yrs || x.r[2]}`, {permanent: true, direction: 'center', className: 'dist'}).addTo(sel);
+  }
+}
+$('detail').addEventListener('click', async e => {
+  if (e.target.id === 'back') { $('detail').hidden = true; $('list-view').hidden = false; $('panel').classList.remove('det'); sel.clearLayers(); cur = null; showRecords(focusTaxon()); }
+  if (e.target.id === 'range' && cur) fitPlant(tx(cur), cur);
+  if (e.target.id === 'focusplant' && cur) {
+    const t = tx(cur); st.plant = t.n; $('plant').value = t.n; shown = 150;
+    $('detail').hidden = true; $('list-view').hidden = false; $('panel').classList.remove('det'); sel.clearLayers(); cur = null;
+    render(); fitPlant(t);
+  }
+  if (e.target.id === 'copy') {
+    try { await navigator.clipboard.writeText(e.target.dataset.ll); e.target.textContent = 'Copied'; } catch (err) { e.target.textContent = e.target.dataset.ll; }
+  }
+});
+
+// ---------------- controls
+function bindControls() {
+  const months = MONTHS.map((m, i) => `<option value="${i}">${m}</option>`).slice(1, 8).join('');
+  $('mon').insertAdjacentHTML('beforeend', months);
+  const counts = {};
+  SITES.forEach(s => { if (s.k !== 'k') { const g = tx(s).g; counts[g] = (counts[g] || 0) + 1; } });
+  const groups = [...new Set(TAXA.map(t => t.g))].sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+  $('grp').insertAdjacentHTML('beforeend', '<option value="*fav">★ Favourites</option>' + groups.map(g => `<option value="${esc(g)}">${esc(g)} (${counts[g] || 0})</option>`).join(''));
+  const byG = {};
+  for (const t of TAXA) (byG[t.g] = byG[t.g] || []).push(t);
+  $('plant').insertAdjacentHTML('beforeend', Object.keys(byG).sort().map(g => `<optgroup label="${esc(g)}">` +
+    byG[g].sort((a, b) => a.n.localeCompare(b.n)).map(t => `<option value="${esc(t.n)}">${esc(t.n)}${t.c ? ' – ' + esc(t.c) : ''}</option>`).join('') + '</optgroup>').join(''));
+  if (st.plant && !TAXA.some(t => t.n === st.plant)) st.plant = '';
+  $('plant').addEventListener('change', e => { st.plant = e.target.value; shown = 150; render(); if (st.plant) fitPlant(focusTaxon()); });
+  $('list-view').addEventListener('click', e => { if (e.target.id === 'unfocus') { st.plant = ''; $('plant').value = ''; shown = 150; render(); } });
+  const setUI = () => {
+    $('plant').value = st.plant;
+    $('q').value = st.q; $('grp').value = st.grp; $('mon').value = st.mon; $('drv').value = st.drv; $('hk').value = st.hk;
+    $('land').value = st.land; $('cnps').value = st.cnps; $('sort').value = st.sort; $('pmin').value = st.pmin; $('dmin').value = st.dmin;
+    $('drv-v').textContent = st.drv + ' h'; $('hk-v').textContent = st.hk + ' mi'; $('pmin-v').textContent = pminTxt(st.pmin); $('dmin-v').textContent = dminTxt(st.dmin);
+    for (const k of 'prk') $('k-' + k).setAttribute('aria-pressed', String(!!st.kinds[k]));
+  };
+  setUI();
+  let tmr;
+  const upd = () => { shown = 150; clearTimeout(tmr); tmr = setTimeout(render, 120); };
+  $('q').addEventListener('input', e => { st.q = e.target.value.trim(); upd(); });
+  for (const id of ['grp', 'mon', 'land', 'cnps', 'sort']) $(id).addEventListener('change', e => { st[id] = e.target.value; upd(); });
+  for (const id of ['drv', 'hk']) $(id).addEventListener('input', e => { st[id] = +e.target.value; $(id + '-v').textContent = e.target.value + (id === 'drv' ? ' h' : ' mi'); upd(); });
+  $('pmin').addEventListener('input', e => { st.pmin = +e.target.value; $('pmin-v').textContent = pminTxt(st.pmin); upd(); });
+  $('dmin').addEventListener('input', e => { st.dmin = +e.target.value; $('dmin-v').textContent = dminTxt(st.dmin); upd(); });
+  for (const k of 'prk') $('k-' + k).addEventListener('click', e => { st.kinds[k] = !st.kinds[k]; e.currentTarget.setAttribute('aria-pressed', String(st.kinds[k])); upd(); });
+  $('reset').addEventListener('click', () => { Object.assign(st, {q:'', plant:'', kinds:{p:true, r:true, k:false}, grp:'', mon:'', drv:8, hk:6, land:'', cnps:'', sort:'s', pmin:0, dmin:0}); setUI(); upd(); });
+  $('gpx').addEventListener('click', async e => {
+    const pts = filtered.slice(0, 500).map(s => { const t = tx(s); return `<wpt lat="${s.la}" lon="${s.lo}"><name>${esc(s.rk + ' ' + t.n)}</name><desc>${esc(KIND[s.k] + '; ' + hrs(s.d) + ' drive; ' + mi(s.h) + ' walk; ' + s.ld)}</desc></wpt>\n<wpt lat="${s.tla}" lon="${s.tlo}"><name>${esc(s.rk + ' parking')}</name></wpt>`; }).join('\n');
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rare plant finder" xmlns="http://www.topografix.com/GPX/1/1">\n${pts}\n</gpx>\n`;
+    try { await navigator.clipboard.writeText(gpx); e.target.textContent = 'GPX copied'; } catch (err) { e.target.textContent = 'Copy failed'; }
+    setTimeout(() => { e.target.textContent = 'Copy GPX'; }, 2500);
+  });
+}
+
+// ---------------- load
+async function getJSON(url, label) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  if (!r.body || !label) return r.json();
+  const rd = r.body.getReader(); const parts = []; let n = 0;
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; $('load').textContent = `${label}… ${(n / 1e6).toFixed(1)} MB`; }
+  const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return JSON.parse(new TextDecoder().decode(all));
+}
+(async () => {
+  try {
+    const [tj, base] = await Promise.all([getJSON('taxa.json'), getJSON('base/base_index.json')]);
+    TAXA = tj.taxa; PH = tj.photo;
+    BASE = base;
+    const o = base.overview;
+    L.imageOverlay('base/' + o.file, [[o.s, o.w], [o.n, o.e]], {pane: 'base'}).addTo(map);
+    syncBase();
+    SITES = await getJSON('sites.json', 'Loading sites');
+    const D = tj.dict || {};
+    for (const s of SITES) for (const f in D) if (s[f] != null) s[f] = D[f][s[f]];
+    bindControls();
+    render();
+    if (st.plant) fitPlant(focusTaxon());
+    $('load').remove();
+    getJSON('areas.json').then(a => { AREAS = a; if (cur) open(cur.i, false); }).catch(() => {});
+  } catch (err) {
+    $('load').textContent = 'Could not load the map data (' + err.message + ').';
+  }
+})();
+}
+</script>
+</body>
+</html>

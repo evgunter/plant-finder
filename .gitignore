@@ -1,0 +1,31 @@
+# This repository is public and rare-plant locations are sensitive, so everything is ignored
+# unless it is listed here. Never add outputs/, data/interim/ or the calflora_check tables:
+# they hold exact locations. The map is published only in its encrypted form, in docs/.
+/*
+!/.gitignore
+!/README.md
+!/config.yaml
+!/requirements.txt
+!/run_all.sh
+!/scripts/
+!/src/
+!/docs/
+
+!/data/
+/data/*
+!/data/taxa_overrides.example.csv
+!/data/processed/
+/data/processed/*
+!/data/processed/presence_model.json
+!/data/processed/fate_model.csv
+
+# the map page itself (no data in it)
+!/outputs/
+/outputs/*
+!/outputs/map/
+/outputs/map/*
+!/outputs/map/index.html
+
+__pycache__/
+*.pyc
+.DS_Store

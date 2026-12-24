@@ -1,0 +1,48 @@
+{
+ "groups": [
+  "Calochortus",
+  "Fritillaria",
+  "Erythronium",
+  "Lilium",
+  "Orchidaceae",
+  "other"
+ ],
+ "a": [
+  -0.22253271850145395,
+  -0.5339456622177804,
+  -0.697833730776637,
+  -0.7065458216112405,
+  -1.7092648190261919,
+  -0.9884332872744249
+ ],
+ "b": [
+  0.21913618305863947,
+  -1.152423100390726,
+  0.053020663010893095
+ ],
+ "shift": -0.5996250000000005,
+ "shift_ci": [
+  -1.1196250000000005,
+  -0.12962500000000055
+ ],
+ "q0": 0.13384712395859255,
+ "k": 0.12886423660034307,
+ "features": [
+  "logit(habitat score x (1 - farm/city/water share))",
+  "log(km to nearest known record, 1.5-150)",
+  "log(1 + plant records per km2, smoothed)"
+ ],
+ "fitted_on": {
+  "cells": 442091,
+  "plants": 127,
+  "calflora_new_population_hits": 5393
+ },
+ "check_sites": {
+  "n": 1445,
+  "hits": 19,
+  "observed": 0.01314878892733564,
+  "predicted_before": 0.026003520489401265,
+  "predicted_after": 0.013104572015847938,
+  "median_chance": 0.018224724237266385
+ }
+}

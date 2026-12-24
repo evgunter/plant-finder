@@ -1,0 +1,34 @@
+# Rare plant finder configuration. Edit and re-run the pipeline (see README.md).
+
+origin:
+  name: Oakland
+  lon: -122.2711
+  lat: 37.8044
+
+drive:
+  max_hours: 8.0        # hard cut-off for the study area
+  ideal_hours: 4.0      # sites beyond this are progressively down-weighted
+
+hike:
+  max_trail_miles_one_way: 6.0   # "walk up to 12 miles" on trail -> 6 mi each way
+  # off-trail effort multipliers (1.0 = walking on a trail); see scripts/08_access.py
+
+novelty:
+  known_radius_m: 1500           # a predicted patch closer than this to a known record of the
+                                 # same taxon counts as "known"
+  rediscovery_last_seen_before: 1990
+  rediscovery_recent_since: 2000
+
+grid:
+  crs: "EPSG:3310"
+  res: 250
+  # xmin, ymin, xmax, ymax (EPSG:3310 metres); covers ~32.4N-44.7N, 124.8W-114.4W
+  bounds: [-452250, -623500, 527750, 754250]
+
+bbox_lonlat: [-124.8, 32.4, -114.4, 44.7]   # w, s, e, n for API queries
+
+modelling:
+  min_presence_cells: 6          # taxa with fewer training cells are listed but not modelled
+  max_coord_uncertainty_m: 2000  # records less precise than this are not used for training
+  extent_buffer_km: 75           # predict only within this distance of known records
+  n_background: 30000
